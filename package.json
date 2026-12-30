@@ -7,7 +7,9 @@
     "build": "next build",
     "start": "next start",
     "typecheck": "tsc --noEmit",
-    "eval": "node scripts/eval-triage.mjs"
+    "test": "node --test tests",
+    "eval": "node scripts/eval-triage.mjs",
+    "prepare": "git config core.hooksPath .githooks || true"
   },
   "dependencies": {
     "ai": "^7.1.0",
