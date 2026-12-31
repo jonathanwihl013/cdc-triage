@@ -1,0 +1,13 @@
+#!/bin/sh
+set -e
+
+echo "[pre-commit] Running typecheck..."
+npm run typecheck
+
+echo "[pre-commit] Running unit & boundary tests..."
+npm test
+
+if [ -f scripts/eval-triage.mjs ]; then
+  echo "[pre-commit] Running static eval invariants..."
+  npm run eval
+fi
