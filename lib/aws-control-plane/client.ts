@@ -48,6 +48,12 @@ async function callControlPlane<T>(
       ...(options?.idempotencyKey
         ? { "Idempotency-Key": options.idempotencyKey }
         : {}),
+      ...(process.env.VERCEL_AUTOMATION_BYPASS_SECRET
+        ? {
+            "x-vercel-protection-bypass":
+              process.env.VERCEL_AUTOMATION_BYPASS_SECRET,
+          }
+        : {}),
     },
     body: JSON.stringify(payload),
     cache: "no-store",
