@@ -2,6 +2,9 @@
 
 Operational triage and human-gated remediation workbench for real-time CDC/ETL pipelines (`PostgreSQL`, `SQL Server`, `MongoDB`, and SaaS REST APIs into `Snowflake`, `BigQuery`, `Apache Iceberg`, and `Redshift`).
 
+- **Live Demo:** https://cdc-triage.vercel.app
+- **Architecture & Rollout Design:** [docs/ARCHITECTURE.md](./docs/ARCHITECTURE.md)
+
 Demonstrates **Augment + Connect** with **Vercel AI Cloud** alongside an existing AWS data platform while keeping all data planes, warehouse secrets, and raw customer PII inside `us-east-1`.
 
 ## Architecture Overview
