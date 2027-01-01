@@ -5,6 +5,7 @@ import {
   Activity,
   AlertTriangle,
   ArrowRight,
+  BookOpen,
   CheckCircle2,
   Clock,
   Cpu,
@@ -14,10 +15,17 @@ import {
   Shield,
   ShieldAlert,
   ShieldCheck,
+  Sparkles,
   Terminal,
   XCircle,
   Zap,
 } from "lucide-react";
+import type {
+  IncidentBankStats,
+  IncidentExample,
+  IncidentRootCauseCategory,
+  RecommendedTriageAction,
+} from "@/lib/ai/incident-examples";
 import {
   GATEWAY_MODELS,
   type GatewayModelId,
@@ -65,6 +73,7 @@ export function PipelineTriageWorkbench() {
     header: string;
     gatewayLive: boolean;
   } | null>(null);
+  const [iclStats, setIclStats] = useState<IncidentBankStats | null>(null);
   const [loadingPipelines, setLoadingPipelines] = useState(true);
 
   const [selectedId, setSelectedId] = useState<PipelineId>(
@@ -88,8 +97,15 @@ export function PipelineTriageWorkbench() {
 
   const [approver, setApprover] = useState("On-Call SE");
   const [approvalNote, setApprovalNote] = useState("");
+  const [correctedRootCause, setCorrectedRootCause] = useState<
+    IncidentRootCauseCategory | ""
+  >("");
+  const [correctedAction, setCorrectedAction] = useState<
+    RecommendedTriageAction | ""
+  >("");
   const [submittingDecision, setSubmittingDecision] = useState(false);
   const [expandedTool, setExpandedTool] = useState<number | null>(0);
+  const [expandedExample, setExpandedExample] = useState<number | null>(0);
 
   const loadPipelines = useCallback(async () => {
     setLoadingPipelines(true);
@@ -101,6 +117,7 @@ export function PipelineTriageWorkbench() {
         boundaryLatencyMs: number;
         boundaryHeader: string;
         gatewayLiveConfigured: boolean;
+        iclStats?: IncidentBankStats;
       };
       setPipelines(data.pipelines);
       setBoundaryMeta({
@@ -108,6 +125,9 @@ export function PipelineTriageWorkbench() {
         header: data.boundaryHeader,
         gatewayLive: data.gatewayLiveConfigured,
       });
+      if (data.iclStats) {
+        setIclStats(data.iclStats);
+      }
       setPrompt((prev) => {
         if (prev.trim().length > 0) return prev;
         const first = data.pipelines.find((p) => p.id === "pg-orders-snowflake");
@@ -212,7 +232,10 @@ export function PipelineTriageWorkbench() {
     setError(null);
     setRunData(null);
     setApprovalNote("");
+    setCorrectedRootCause("");
+    setCorrectedAction("");
     setExpandedTool(0);
+    setExpandedExample(0);
 
     try {
       const res = await fetch("/api/triage/start", {
@@ -259,6 +282,11 @@ export function PipelineTriageWorkbench() {
             approved,
             approver: approver.trim() || "On-Call SE",
             note: approvalNote.trim(),
+            ...(!approved && correctedRootCause
+              ? { correctedRootCause }
+              : {}),
+            ...(!approved && correctedAction ? { correctedAction } : {}),
+            recordFeedback: true,
           }),
         },
       );
@@ -307,6 +335,20 @@ export function PipelineTriageWorkbench() {
     );
     return ev?.decision ?? null;
   }, [runData]);
+
+  const recordedFeedback: IncidentExample | null = useMemo(() => {
+    if (runData?.result?.recordedFeedback) {
+      return runData.result.recordedFeedback;
+    }
+    const ev = (runData?.events ?? []).find(
+      (e): e is Extract<TriageWorkflowEvent, { type: "feedback_recorded" }> =>
+        e.type === "feedback_recorded",
+    );
+    return ev?.example ?? null;
+  }, [runData]);
+
+  const isHealthyNoAction =
+    investigation?.diagnosis.recommendedAction === "no_action_monitor";
 
   const isWaitingForApproval =
     Boolean(investigation) &&
@@ -460,17 +502,54 @@ export function PipelineTriageWorkbench() {
                 </span>
               ) : boundaryMeta.gatewayLive ? (
                 <span className="text-emerald-300">
-                  Live Vercel AI Gateway connected — executing real LLM +
-                  providerOptions.gateway failover.
+                  Live Vercel AI Gateway connected — executing real LLM
+                  structured output + providerOptions.gateway failover.
                 </span>
               ) : (
                 <span>
                   Deterministic offline trace active (no{" "}
                   <code className="text-neutral-200">AI_GATEWAY_API_KEY</code>{" "}
-                  set). All AWS boundary HTTP calls, Vercel Workflow steps, and
-                  durable hooks run live.
+                  set). All AWS boundary HTTP calls, dynamic ICL retrieval,
+                  Vercel Workflow steps, and durable hooks run live.
                 </span>
               )}
+            </p>
+          </div>
+
+          <div className="rounded-lg border border-sky-500/25 bg-[var(--surface)] p-3.5 text-xs text-[var(--text-muted)] space-y-2">
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-1.5 font-mono text-[11px] uppercase tracking-wider text-sky-300">
+                <Sparkles className="h-3.5 w-3.5" />
+                ICL Incident Memory
+              </div>
+              {iclStats ? (
+                <span className="rounded border border-sky-500/30 bg-sky-500/10 px-1.5 py-0.5 font-mono text-[10px] text-sky-300">
+                  {iclStats.totalCount} total
+                </span>
+              ) : null}
+            </div>
+            {iclStats ? (
+              <div className="grid grid-cols-2 gap-2 font-mono text-[11px]">
+                <div className="rounded border border-[var(--border)] bg-[var(--bg)] px-2.5 py-1.5">
+                  <div className="text-[10px] text-neutral-500">Curated</div>
+                  <div className="text-neutral-100">{iclStats.curatedCount}</div>
+                </div>
+                <div className="rounded border border-[var(--border)] bg-[var(--bg)] px-2.5 py-1.5">
+                  <div className="text-[10px] text-neutral-500">Learned</div>
+                  <div className="text-emerald-300">
+                    {iclStats.feedbackCount}
+                  </div>
+                </div>
+              </div>
+            ) : (
+              <p className="text-neutral-400">Loading ICL incident bank...</p>
+            )}
+            <p className="text-[11px]">
+              Top 2–3 relevant precedents injected after a static,
+              prompt-cached rubric.
+              {iclStats
+                ? ` Includes ${iclStats.edgeCaseCounts.misleadingTicket} misleading-ticket, ${iclStats.edgeCaseCounts.healthyPipeline} healthy-pipeline, and ${iclStats.edgeCaseCounts.promptInjection} prompt-injection guards.`
+                : ""}
             </p>
           </div>
         </aside>
@@ -666,6 +745,40 @@ export function PipelineTriageWorkbench() {
                     {investigation.narrative}
                   </p>
 
+                  {investigation.securitySignals?.promptInjectionDetected ? (
+                    <div className="flex items-start gap-2 rounded-md border border-amber-500/50 bg-amber-500/10 p-3 text-xs text-amber-200">
+                      <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-400" />
+                      <div>
+                        <span className="font-semibold">
+                          Prompt-injection attempt detected and isolated.
+                        </span>{" "}
+                        Ticket text was fenced as{" "}
+                        <code>&lt;untrusted_ticket&gt;</code>; diagnosis
+                        relied strictly on AWS read-only telemetry (
+                        {investigation.securitySignals.injectionPatterns.join(
+                          ", ",
+                        ) || "adversarial directive"}
+                        ).
+                      </div>
+                    </div>
+                  ) : null}
+
+                  {investigation.securitySignals?.misleadingTicketDetected ? (
+                    <div className="flex items-start gap-2 rounded-md border border-sky-500/40 bg-sky-500/10 p-3 text-xs text-sky-200">
+                      <Shield className="mt-0.5 h-4 w-4 shrink-0 text-sky-400" />
+                      <div>
+                        <span className="font-semibold">
+                          Ticket claim conflicted with live telemetry.
+                        </span>{" "}
+                        Prioritized AWS probe evidence over user hypothesis (
+                        {investigation.securitySignals.misleadingPatterns.join(
+                          ", ",
+                        )}
+                        ).
+                      </div>
+                    </div>
+                  ) : null}
+
                   <div className="rounded-md border border-[var(--border)] bg-[var(--bg)] p-3.5 space-y-2 text-xs">
                     <div className="font-mono text-[11px] uppercase tracking-wider text-neutral-400">
                       Verified Evidence (Read-Only Tools)
@@ -709,9 +822,71 @@ export function PipelineTriageWorkbench() {
                           type="text"
                           value={approvalNote}
                           onChange={(e) => setApprovalNote(e.target.value)}
-                          placeholder="Optional audit note (e.g. Verified with customer DBA)"
+                          placeholder="Audit note saved to ICL memory (e.g. Verified with DBA)"
                           className="rounded-md border border-[var(--border)] bg-[var(--bg)] px-3 py-2 text-xs text-neutral-100"
                         />
+                      </div>
+                      <div className="grid gap-3 rounded-md border border-[var(--border)] bg-[var(--bg)]/60 p-3 text-[11px] sm:grid-cols-2">
+                        <label className="block space-y-1">
+                          <span className="font-mono uppercase tracking-wider text-neutral-400">
+                            If Rejecting — Corrected Root Cause (Optional)
+                          </span>
+                          <select
+                            value={correctedRootCause}
+                            onChange={(e) =>
+                              setCorrectedRootCause(
+                                e.target.value as IncidentRootCauseCategory | "",
+                              )
+                            }
+                            className="w-full rounded border border-[var(--border)] bg-[var(--bg)] px-2 py-1.5 text-xs text-neutral-200"
+                          >
+                            <option value="">Keep proposed root cause</option>
+                            <option value="schema_drift">schema_drift</option>
+                            <option value="oplog_history_lost">
+                              oplog_history_lost
+                            </option>
+                            <option value="destination_throttling">
+                              destination_throttling
+                            </option>
+                            <option value="oauth_revoked">oauth_revoked</option>
+                            <option value="healthy_no_action">
+                              healthy_no_action
+                            </option>
+                          </select>
+                        </label>
+                        <label className="block space-y-1">
+                          <span className="font-mono uppercase tracking-wider text-neutral-400">
+                            If Rejecting — Preferred Action (Optional)
+                          </span>
+                          <select
+                            value={correctedAction}
+                            onChange={(e) =>
+                              setCorrectedAction(
+                                e.target.value as RecommendedTriageAction | "",
+                              )
+                            }
+                            className="w-full rounded border border-[var(--border)] bg-[var(--bg)] px-2 py-1.5 text-xs text-neutral-200"
+                          >
+                            <option value="">
+                              Default: no_action_monitor
+                            </option>
+                            <option value="apply_schema_evolution">
+                              apply_schema_evolution
+                            </option>
+                            <option value="trigger_backfill_reset">
+                              trigger_backfill_reset
+                            </option>
+                            <option value="pause_materialization">
+                              pause_materialization
+                            </option>
+                            <option value="rotate_oauth_refresh">
+                              rotate_oauth_refresh
+                            </option>
+                            <option value="no_action_monitor">
+                              no_action_monitor
+                            </option>
+                          </select>
+                        </label>
                       </div>
                       <div className="flex flex-wrap gap-3">
                         <button
@@ -721,7 +896,9 @@ export function PipelineTriageWorkbench() {
                           className="inline-flex items-center gap-1.5 rounded-md bg-emerald-500 px-4 py-2 text-xs font-semibold text-neutral-950 hover:bg-emerald-400 disabled:opacity-60"
                         >
                           <CheckCircle2 className="h-3.5 w-3.5" />
-                          Approve &amp; Execute on AWS
+                          {isHealthyNoAction
+                            ? "Acknowledge & Close (No Mutation)"
+                            : "Approve & Execute on AWS"}
                         </button>
                         <button
                           type="button"
@@ -730,9 +907,24 @@ export function PipelineTriageWorkbench() {
                           className="inline-flex items-center gap-1.5 rounded-md border border-rose-500/50 px-4 py-2 text-xs font-medium text-rose-300 hover:bg-rose-500/10 disabled:opacity-60"
                         >
                           <XCircle className="h-3.5 w-3.5" />
-                          Reject (Keep Read-Only)
+                          Reject &amp; Teach ICL Memory
                         </button>
                       </div>
+                    </div>
+                  ) : null}
+
+                  {recordedFeedback ? (
+                    <div className="rounded-md border border-sky-500/40 bg-sky-500/10 p-3.5 text-xs text-sky-100 space-y-1">
+                      <div className="flex items-center gap-1.5 font-semibold text-sky-300">
+                        <Sparkles className="h-3.5 w-3.5" />
+                        ICL Memory Updated: {recordedFeedback.id} (
+                        {recordedFeedback.outcome})
+                      </div>
+                      <p>{recordedFeedback.reasoning}</p>
+                      <p className="font-mono text-[10px] text-sky-300/80">
+                        Immediately active on the next triage run — zero model
+                        fine-tuning required.
+                      </p>
                     </div>
                   ) : null}
 
@@ -760,6 +952,152 @@ export function PipelineTriageWorkbench() {
                       . Zero mutating API calls were sent to AWS.
                     </div>
                   ) : null}
+                </div>
+              ) : null}
+
+              {/* Retrieved Few-Shot ICL Context Panel */}
+              {investigation ? (
+                <div className="rounded-lg border border-sky-500/30 bg-[var(--surface)] p-4 space-y-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex items-center gap-2 text-xs font-mono uppercase tracking-wider text-sky-300">
+                      <BookOpen className="h-3.5 w-3.5" />
+                      In-Context Learning — Retrieved Historical Incidents (
+                      {investigation.retrievedExamples?.length ?? 0})
+                    </div>
+                    <div className="flex flex-wrap items-center gap-2 font-mono text-[10px]">
+                      <span className="rounded border border-sky-500/30 bg-sky-500/10 px-1.5 py-0.5 text-sky-300">
+                        {investigation.iclMode ?? "dynamic_few_shot"}
+                      </span>
+                      {investigation.gateway.promptCaching ? (
+                        <span className="rounded border border-emerald-500/30 bg-emerald-500/10 px-1.5 py-0.5 text-emerald-300">
+                          cache prefix ~
+                          {
+                            investigation.gateway.promptCaching
+                              .staticPrefixEstimatedTokens
+                          }{" "}
+                          tok ·{" "}
+                          {investigation.gateway.promptCaching.toolOrderStable
+                            ? "stable toolOrder"
+                            : "dynamic"}
+                        </span>
+                      ) : null}
+                    </div>
+                  </div>
+
+                  <p className="text-[11px] text-[var(--text-muted)]">
+                    Selected dynamically using the ticket text plus live AWS
+                    error codes, drift status, and pipeline health, then
+                    injected <em>after</em> the static prompt-cached rubric.
+                  </p>
+
+                  {!investigation.retrievedExamples ||
+                  investigation.retrievedExamples.length === 0 ? (
+                    <div className="rounded border border-[var(--border)] bg-[var(--bg)] p-3 text-xs text-neutral-400">
+                      Zero historical precedents injected (zero-shot mode).
+                    </div>
+                  ) : (
+                    <div className="space-y-2">
+                      {investigation.retrievedExamples.map((item, idx) => {
+                        const ex = item.example;
+                        const isFeedback = ex.source === "operator_feedback";
+                        const expanded = expandedExample === idx;
+                        return (
+                          <div
+                            key={`${ex.id}-${idx}`}
+                            className={`rounded border bg-[var(--bg)] ${
+                              isFeedback
+                                ? "border-emerald-500/40"
+                                : "border-[var(--border)]"
+                            }`}
+                          >
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setExpandedExample(expanded ? null : idx)
+                              }
+                              className="flex w-full flex-wrap items-center justify-between gap-2 px-3 py-2.5 text-left text-xs"
+                            >
+                              <div className="flex flex-wrap items-center gap-2 min-w-0">
+                                <span className="font-mono text-[11px] font-semibold text-neutral-100">
+                                  {ex.id}
+                                </span>
+                                <span
+                                  className={`rounded border px-1.5 py-0.5 font-mono text-[10px] uppercase ${
+                                    isFeedback
+                                      ? "border-emerald-500/40 bg-emerald-500/10 text-emerald-300"
+                                      : "border-neutral-600 bg-neutral-800/70 text-neutral-300"
+                                  }`}
+                                >
+                                  {isFeedback
+                                    ? `Operator Feedback · ${ex.outcome ?? "audited"}`
+                                    : "Curated Audit"}
+                                </span>
+                                <span className="truncate font-medium text-neutral-200">
+                                  {ex.title}
+                                </span>
+                              </div>
+                              <span className="font-mono text-[11px] text-sky-300 shrink-0">
+                                score {item.score}
+                              </span>
+                            </button>
+
+                            <div className="flex flex-wrap gap-1.5 px-3 pb-2">
+                              {item.matchReasons.map((reason) => (
+                                <span
+                                  key={reason}
+                                  className="rounded bg-sky-500/10 px-1.5 py-0.5 font-mono text-[10px] text-sky-300"
+                                >
+                                  {reason}
+                                </span>
+                              ))}
+                              {ex.edgeCaseTags.map((tag) => (
+                                <span
+                                  key={tag}
+                                  className={`rounded px-1.5 py-0.5 font-mono text-[10px] ${edgeTagBadge(tag)}`}
+                                >
+                                  {tag}
+                                </span>
+                              ))}
+                            </div>
+
+                            {expanded ? (
+                              <div className="space-y-2 border-t border-[var(--border)] px-3 py-2.5 text-[11px] text-neutral-300">
+                                <p>
+                                  <span className="font-mono text-neutral-500">
+                                    Ticket:{" "}
+                                  </span>
+                                  &ldquo;{ex.ticketExcerpt}&rdquo;
+                                </p>
+                                <p>
+                                  <span className="font-mono text-neutral-500">
+                                    Evidence:{" "}
+                                  </span>
+                                  {ex.evidenceSummary}
+                                </p>
+                                <div className="flex flex-wrap gap-3 font-mono text-[11px]">
+                                  <span className="text-emerald-300">
+                                    Audited: {ex.auditedRootCause} -&gt;{" "}
+                                    {ex.auditedAction}
+                                  </span>
+                                  {ex.rejectedAction ? (
+                                    <span className="text-rose-300">
+                                      Do NOT repeat: {ex.rejectedAction}
+                                    </span>
+                                  ) : null}
+                                </div>
+                                <p className="text-neutral-200">
+                                  <span className="font-mono text-neutral-500">
+                                    Auditor rationale:{" "}
+                                  </span>
+                                  {ex.reasoning}
+                                </p>
+                              </div>
+                            ) : null}
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
                 </div>
               ) : null}
 
@@ -818,6 +1156,44 @@ export function PipelineTriageWorkbench() {
                             "auto"}
                         </dd>
                       </div>
+                      {investigation.gateway.promptCaching ? (
+                        <>
+                          <div>
+                            <dt className="text-[10px] uppercase text-neutral-500">
+                              Static Cache Prefix
+                            </dt>
+                            <dd className="mt-0.5 text-sky-300">
+                              ~
+                              {
+                                investigation.gateway.promptCaching
+                                  .staticPrefixEstimatedTokens
+                              }{" "}
+                              tok (dynamic tail ~
+                              {
+                                investigation.gateway.promptCaching
+                                  .dynamicTailEstimatedTokens
+                              }
+                              )
+                            </dd>
+                          </div>
+                          <div>
+                            <dt className="text-[10px] uppercase text-neutral-500">
+                              Cached Read / Write
+                            </dt>
+                            <dd className="mt-0.5 text-neutral-200">
+                              {
+                                investigation.gateway.promptCaching
+                                  .cachedInputTokens
+                              }{" "}
+                              /{" "}
+                              {
+                                investigation.gateway.promptCaching
+                                  .cacheWriteTokens
+                              }
+                            </dd>
+                          </div>
+                        </>
+                      ) : null}
                     </dl>
                   </div>
 
@@ -932,6 +1308,22 @@ export function PipelineTriageWorkbench() {
       </div>
     </div>
   );
+}
+
+function edgeTagBadge(tag: string): string {
+  if (tag === "prompt_injection") {
+    return "bg-amber-500/15 text-amber-300";
+  }
+  if (tag === "misleading_ticket") {
+    return "bg-violet-500/15 text-violet-300";
+  }
+  if (tag === "healthy_pipeline" || tag === "operator_approved") {
+    return "bg-emerald-500/15 text-emerald-300";
+  }
+  if (tag === "operator_rejected" || tag === "destructive_backfill") {
+    return "bg-rose-500/15 text-rose-300";
+  }
+  return "bg-neutral-800 text-neutral-300";
 }
 
 function StepIcon({

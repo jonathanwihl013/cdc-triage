@@ -33,8 +33,17 @@ export async function POST(
 
   const parsed = approvalDecisionSchema.safeParse({
     approved: body.approved,
-    approver: body.approver || "On-Call SE (Jonathan)",
+    approver: body.approver || "On-Call SE",
     note: body.note ?? "",
+    ...(body.correctedRootCause !== undefined
+      ? { correctedRootCause: body.correctedRootCause }
+      : {}),
+    ...(body.correctedAction !== undefined
+      ? { correctedAction: body.correctedAction }
+      : {}),
+    ...(body.recordFeedback !== undefined
+      ? { recordFeedback: body.recordFeedback }
+      : {}),
   });
   if (!parsed.success) {
     return Response.json(
