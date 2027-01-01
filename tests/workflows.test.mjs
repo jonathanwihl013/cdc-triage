@@ -11,7 +11,7 @@ test("Next.js config wraps export with withWorkflow() for durable directives", (
   assert.match(nextConfig, /withWorkflow\(nextConfig\)/);
 });
 
-test("Durable triage workflow uses real Vercel Workflows primitives and human approval hook", () => {
+test("Durable triage workflow uses real Vercel Workflows primitives, human hook, and ICL feedback step", () => {
   const wfSrc = readFileSync(
     resolve(ROOT, "workflows/pipeline-triage.ts"),
     "utf8",
@@ -22,6 +22,9 @@ test("Durable triage workflow uses real Vercel Workflows primitives and human ap
   assert.match(wfSrc, /RetryableError/);
   assert.match(wfSrc, /getWritable</);
   assert.match(wfSrc, /await hook/);
+  assert.match(wfSrc, /recordOperatorFeedbackStep/);
+  assert.match(wfSrc, /feedback_recorded/);
+  assert.match(wfSrc, /no_action_monitor/);
 });
 
 test("Triage API routes start runs, snapshot durable streams, and resume hooks safely", () => {
